@@ -1,7 +1,7 @@
 {
     "id": "sitelen-pona",
     "name": "Sitelen Pona",
-    "version": "2.4.0",
+    "version": "2.4.1",
     "minAppVersion": "1.11.0",
     "description": "Render {toki pona} phrases in sitelen pona.",
     "author": "Luana Latte",

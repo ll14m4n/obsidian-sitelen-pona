@@ -5,8 +5,11 @@ import { MARKUP, phraseBounds } from './tokipona';
 import { OPT_OUT, tokiPonaRanges } from './words';
 
 const SKIP_NODE = /codeblock|code|frontmatter|math|url/i;
-const spMark = Decoration.mark({ class: 'sp-text' });
-const braceMark = Decoration.mark({ class: 'sp-brace' });
+// Toki Pona is no dictionary language: keep the spellchecker off it.
+const NO_SPELL = { spellcheck: 'false' };
+const spMark = Decoration.mark({ class: 'sp-text', attributes: NO_SPELL });
+const braceMark = Decoration.mark({ class: 'sp-brace', attributes: NO_SPELL });
+const rawMark = Decoration.mark({ attributes: NO_SPELL });
 const indicatorMark = Decoration.mark({ class: 'no-sitelen-pona-indicator' });
 
 type Tree = ReturnType<typeof syntaxTree>;
@@ -92,8 +95,11 @@ class MarkupExtension implements PluginValue {
                     const at = start + m.index!;
                     const bounds = phraseBounds(at, m[0]);
                     if (!bounds) continue;
-                    if (head >= at && head <= at + m[0].length) continue;
                     if (SKIP_NODE.test(tree.resolveInner(at + 1, 1).name)) continue;
+                    if (head >= at && head <= at + m[0].length) {
+                        builder.add(at, at + m[0].length, rawMark);
+                        continue;
+                    }
                     builder.add(at, bounds[0], braceMark);
                     builder.add(bounds[0], bounds[1], spMark);
                     builder.add(bounds[1], at + m[0].length, braceMark);

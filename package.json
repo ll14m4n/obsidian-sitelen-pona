@@ -1,6 +1,6 @@
 {
 	"name": "sitelen-pona",
-	"version": "2.4.0",
+	"version": "2.4.1",
 	"description": "Render {toki pona} phrases in sitelen pona.",
 	"main": "main.js",
 	"type": "module",
