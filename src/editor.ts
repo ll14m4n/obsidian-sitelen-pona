@@ -1,7 +1,7 @@
 import { EditorView, ViewPlugin, ViewUpdate, PluginValue, DecorationSet, Decoration, PluginSpec } from "@codemirror/view";
 import { RangeSetBuilder, Line } from '@codemirror/state';
 import { syntaxTree } from "@codemirror/language";
-import { MARKUP } from './tokipona';
+import { MARKUP, phraseBounds } from './tokipona';
 import { OPT_OUT, tokiPonaRanges } from './words';
 
 const SKIP_NODE = /codeblock|code|frontmatter|math|url/i;
@@ -51,21 +51,61 @@ function lineDecorations(decorate: LineDecorator) {
     return ViewPlugin.fromClass(EditorExtension, spec);
 }
 
-/** Markup mode: `{phrase}` -> phrase marked `sp-text`, braces and padding marked `sp-brace`. */
-export const markupExtension = lineDecorations((line, builder, skip) => {
-    for (const m of line.text.matchAll(MARKUP)) {
-        const start = line.from + m.index!;
-        const end = start + m[0].length;
-        if (skip(start + 1)) continue;
-        const inner = m[1]!;
-        const a = start + 1 + (inner.length - inner.trimStart().length);
-        const b = end - 1 - (inner.length - inner.trimEnd().length);
-        if (a >= b) continue;
-        builder.add(start, a, braceMark);
-        builder.add(a, b, spMark);
-        builder.add(b, end, braceMark);
+const BLANK = /^\s*$/;
+
+/**
+ * Markup mode, Live Preview: `{phrase}` -> phrase marked `sp-text`, braces and padding `sp-brace`.
+ * Scans whole paragraphs touching the viewport, so a phrase may span lines. The phrase holding the
+ * cursor stays raw for editing.
+ */
+class MarkupExtension implements PluginValue {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
+        this.decorations = this.build(view);
     }
-});
+
+    update(update: ViewUpdate) {
+        if (update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged) {
+            this.decorations = this.build(update.view);
+        }
+    }
+
+    build(view: EditorView): DecorationSet {
+        const builder = new RangeSetBuilder<Decoration>();
+        const { doc } = view.state;
+        const tree: Tree = syntaxTree(view.state);
+        const head = view.hasFocus ? view.state.selection.main.head : -1;
+        let next = 1;
+
+        for (const { from, to } of view.visibleRanges) {
+            const last = doc.lineAt(to).number;
+            for (let n = Math.max(next, doc.lineAt(from).number); n <= last;) {
+                if (BLANK.test(doc.line(n).text)) { n++; continue; }
+                let first = n;
+                while (first > next && !BLANK.test(doc.line(first - 1).text)) first--;
+                let end = n;
+                while (end < doc.lines && !BLANK.test(doc.line(end + 1).text)) end++;
+                const start = doc.line(first).from;
+                const text = doc.sliceString(start, doc.line(end).to);
+                for (const m of text.matchAll(MARKUP)) {
+                    const at = start + m.index!;
+                    const bounds = phraseBounds(at, m[0]);
+                    if (!bounds) continue;
+                    if (head >= at && head <= at + m[0].length) continue;
+                    if (SKIP_NODE.test(tree.resolveInner(at + 1, 1).name)) continue;
+                    builder.add(at, bounds[0], braceMark);
+                    builder.add(bounds[0], bounds[1], spMark);
+                    builder.add(bounds[1], at + m[0].length, braceMark);
+                }
+                n = next = end + 1;
+            }
+        }
+        return builder.finish();
+    }
+}
+
+export const markupExtension = ViewPlugin.fromClass(MarkupExtension, { decorations: v => v.decorations });
 
 /** Words mode: runs of Toki Pona words marked `sp-text`; `!!` line prefix keeps the line latin. */
 export const wordsExtension = lineDecorations((line, builder, skip) => {

@@ -24,8 +24,8 @@ Two modes, Settings -> Sitelen Pona -> **Mode**.
 Wrap a phrase in braces: `{sina moku} - you eat` shows the glyphs for `sina moku`, the rest stays latin.
 
 - Works in every note. Add `pona-off` to a note's `cssclasses` (or run `Sitelen Pona: Toggle for this note`) to turn it off there.
-- Braces are hidden; the line you're editing shows the raw text.
-- One line per phrase, no nesting.
+- Braces are hidden; the phrase under the cursor shows the raw text.
+- A phrase may span lines of one paragraph (`{toki` / `pona}`); a blank line ends it. No nesting.
 
 ### Words
 

@@ -1,4 +1,4 @@
-import { MARKUP } from './tokipona';
+import { MARKUP, phraseBounds } from './tokipona';
 import { OPT_OUT, tokiPonaRanges } from './words';
 
 const BLOCK = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'DIV', 'TD', 'TH',
@@ -80,32 +80,57 @@ function stripPrefix(nodes: Text[], len: number) {
     }
 }
 
-
-/** Reading view, markup mode: replaces `{...}` in text nodes with `span.sp-text` holding the phrase, braces dropped. */
+/**
+ * Reading view, markup mode: `{phrase}` -> `span.sp-text` with the phrase, braces dropped.
+ * Matches over the joined text of each block, so a phrase may cross `<br>` and inline formatting.
+ */
 export function wrapMarkup(root: HTMLElement) {
+    const blocks = new Map<Element, Text[]>();
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
             for (let el = node.parentElement; el && el !== root.parentElement; el = el.parentElement) {
                 if (SKIP.has(el.tagName) || SKIP_CLASS.some(c => el!.classList.contains(c))) return NodeFilter.FILTER_REJECT;
             }
-            return node.nodeValue?.includes('{') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+            return NodeFilter.FILTER_ACCEPT;
         },
     });
-    const nodes: Text[] = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        let block = node.parentElement!;
+        while (block !== root && !BLOCK.has(block.tagName)) block = block.parentElement!;
+        const list = blocks.get(block) ?? [];
+        list.push(node);
+        blocks.set(block, list);
+    }
 
-    for (const node of nodes) {
-        const parts: (string | HTMLElement)[] = [];
-        let pos = 0;
-        for (const m of node.data.matchAll(MARKUP)) {
-            const phrase = m[1]!.trim();
-            if (!phrase) continue;
-            if (m.index! > pos) parts.push(node.data.slice(pos, m.index));
-            parts.push(createSpan({ cls: 'sp-text', text: phrase }));
-            pos = m.index! + m[0].length;
+    for (const nodes of blocks.values()) {
+        const text = nodes.map(n => n.data).join('');
+        if (!text.includes('{')) continue;
+        const ranges: [number, number, boolean][] = [];   // [from, to, keep as phrase]
+        for (const m of text.matchAll(MARKUP)) {
+            const bounds = phraseBounds(m.index!, m[0]);
+            if (!bounds) continue;
+            ranges.push([m.index!, bounds[0], false], [bounds[0], bounds[1], true],
+                [bounds[1], m.index! + m[0].length, false]);
         }
-        if (!parts.length) continue;
-        if (pos < node.data.length) parts.push(node.data.slice(pos));
-        node.replaceWith(...parts);
+        if (!ranges.length) continue;
+
+        let offset = 0;
+        for (const node of nodes) {
+            const from = offset, to = offset + node.data.length;
+            offset = to;
+            const parts: (string | HTMLElement)[] = [];
+            let pos = from;
+            for (const [a, b, keep] of ranges) {
+                const s = Math.max(a, from), e = Math.min(b, to);
+                if (s >= e) continue;
+                if (s > pos) parts.push(node.data.slice(pos - from, s - from));
+                if (keep) parts.push(createSpan({ cls: 'sp-text', text: node.data.slice(s - from, e - from) }));
+                pos = e;
+            }
+            if (pos === from && !parts.length) continue;
+            if (pos < to) parts.push(node.data.slice(pos - from));
+            node.replaceWith(...parts);
+        }
     }
 }
