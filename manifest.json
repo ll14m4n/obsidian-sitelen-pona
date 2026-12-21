@@ -1,9 +1,9 @@
 {
     "id": "sitelen-pona",
     "name": "Sitelen Pona",
-    "version": "1.0.1",
+    "version": "2.3.0",
     "minAppVersion": "1.11.0",
-    "description": "Toggle a Sitelen Pona font in your notes.",
+    "description": "Render {toki pona} phrases in sitelen pona.",
     "author": "Luana Latte",
     "authorUrl": "https://github.com/luanalatte",
     "isDesktopOnly": false

@@ -1,64 +1,82 @@
 import { EditorView, ViewPlugin, ViewUpdate, PluginValue, DecorationSet, Decoration, PluginSpec } from "@codemirror/view";
-import { RangeSetBuilder } from '@codemirror/state';
+import { RangeSetBuilder, Line } from '@codemirror/state';
 import { syntaxTree } from "@codemirror/language";
+import { MARKUP } from './tokipona';
+import { OPT_OUT, tokiPonaRanges } from './words';
 
-class EditorExtension implements PluginValue {
-    decorations: DecorationSet;
+const SKIP_NODE = /codeblock|code|frontmatter|math|url/i;
+const spMark = Decoration.mark({ class: 'sp-text' });
+const braceMark = Decoration.mark({ class: 'sp-brace' });
+const indicatorMark = Decoration.mark({ class: 'no-sitelen-pona-indicator' });
 
-    constructor(view: EditorView) {
-        this.decorations = this.buildDecorations(view);
-    }
+type Tree = ReturnType<typeof syntaxTree>;
+type LineDecorator = (line: Line, builder: RangeSetBuilder<Decoration>, skip: (pos: number) => boolean) => void;
 
-    update(update: ViewUpdate) {
-        if (update.docChanged || update.viewportChanged) {
-            this.decorations = this.buildDecorations(update.view);
+/** Live Preview: runs a per-line decorator over visible lines; CSS decides where the font applies. */
+function lineDecorations(decorate: LineDecorator) {
+    class EditorExtension implements PluginValue {
+        decorations: DecorationSet;
+
+        constructor(view: EditorView) {
+            this.decorations = this.build(view);
+        }
+
+        update(update: ViewUpdate) {
+            if (update.docChanged || update.viewportChanged) {
+                this.decorations = this.build(update.view);
+            }
+        }
+
+        build(view: EditorView): DecorationSet {
+            const builder = new RangeSetBuilder<Decoration>();
+            const { doc } = view.state;
+            const tree: Tree = syntaxTree(view.state);
+            const skip = (pos: number) => SKIP_NODE.test(tree.resolveInner(pos, 1).name);
+            let lastLine = 0;
+
+            for (const { from, to } of view.visibleRanges) {
+                for (let pos = from; pos <= to;) {
+                    const line = doc.lineAt(pos);
+                    pos = line.to + 1;
+                    if (line.number <= lastLine) continue;
+                    lastLine = line.number;
+                    decorate(line, builder, skip);
+                }
+            }
+            return builder.finish();
         }
     }
 
-    destroy() {}
-
-    buildDecorations(view: EditorView): DecorationSet {
-        const builder = new RangeSetBuilder<Decoration>();
-
-        const tree = syntaxTree(view.state)
-        const doc = view.state.doc
-
-        for (let { from, to } of view.visibleRanges) {
-            // const text = doc.slice(from, to);
-
-            tree.iterate({
-                from,
-                to,
-                enter(node) {
-                    const text = doc.slice(node.from, node.to)
-
-                    for (let i = 1; i <= text.lines; i++) {
-                        const line = text.line(i);
-
-                        const m = line.text.match(/^!!\s*(?=\S)/)
-                        if (m) {
-                            builder.add(line.from, line.from + m[0].length, Decoration.mark({
-                                class: 'no-sitelen-pona-indicator'
-                            }))
-
-                            builder.add(line.from, line.to + 1, Decoration.mark({
-                                class: 'no-sitelen-pona'
-                            }))
-                        }
-                    }
-                },
-            });
-        }
-
-        return builder.finish();
-    }
+    const spec: PluginSpec<EditorExtension> = { decorations: v => v.decorations };
+    return ViewPlugin.fromClass(EditorExtension, spec);
 }
 
-const pluginSpec: PluginSpec<EditorExtension> = {
-  decorations: (value: EditorExtension) => value.decorations,
-};
+/** Markup mode: `{phrase}` -> phrase marked `sp-text`, braces and padding marked `sp-brace`. */
+export const markupExtension = lineDecorations((line, builder, skip) => {
+    for (const m of line.text.matchAll(MARKUP)) {
+        const start = line.from + m.index!;
+        const end = start + m[0].length;
+        if (skip(start + 1)) continue;
+        const inner = m[1]!;
+        const a = start + 1 + (inner.length - inner.trimStart().length);
+        const b = end - 1 - (inner.length - inner.trimEnd().length);
+        if (a >= b) continue;
+        builder.add(start, a, braceMark);
+        builder.add(a, b, spMark);
+        builder.add(b, end, braceMark);
+    }
+});
 
-export const editorExtension = ViewPlugin.fromClass(
-  EditorExtension,
-  pluginSpec
-);
+/** Words mode: runs of Toki Pona words marked `sp-text`; `!!` line prefix keeps the line latin. */
+export const wordsExtension = lineDecorations((line, builder, skip) => {
+    const optOut = line.text.match(OPT_OUT);
+    if (optOut) {
+        builder.add(line.from, line.from + optOut[0].length, indicatorMark);
+        return;
+    }
+    for (const [a, b] of tokiPonaRanges(line.text)) {
+        const start = line.from + a;
+        if (skip(start)) continue;
+        builder.add(start, line.from + b, spMark);
+    }
+});

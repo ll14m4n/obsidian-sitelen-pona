@@ -1,18 +1,23 @@
-@font-face {
-  font-family: 'linja pona';
-  src: url(./assets/linja-pona-4.9.otf) format('opentype');
-  size-adjust: 130%;
-}
+/* Font only on span.sp-text. Markup mode: every note except `pona-off`. Words mode: notes with `sitelen-pona`. */
+body:not(.sitelen-pona-words) :is(.markdown-preview-view, .markdown-source-view.is-live-preview):not(.pona-off),
+body.sitelen-pona-words :is(.markdown-preview-view, .markdown-source-view.is-live-preview).sitelen-pona {
+  .sp-text {
+    font-family: var(--sitelen-pona-font);
+    font-feature-settings: "liga" 1;
+    text-rendering: optimizeLegibility;
+  }
 
-body {
-  --og-font-text: var(--font-text);
-}
+  /* Line being edited: raw latin text with braces. */
+  .cm-contentContainer:focus-within .cm-active .sp-text {
+    font-family: inherit;
+    font-feature-settings: normal;
+    text-rendering: initial;
+  }
 
-.markdown-preview-view.sitelen-pona,
-.markdown-source-view.is-live-preview.sitelen-pona {
-  --font-text: "linja pona";
-  font-feature-settings: "liga" 1;
-  text-rendering: optimizeLegibility;
+  .cm-contentContainer:not(:focus-within) .sp-brace,
+  .cm-line:not(.cm-active) .sp-brace {
+    display: none;
+  }
 
   .no-sitelen-pona-indicator {
     color: red;
@@ -22,12 +27,13 @@ body {
   .cm-line:not(.cm-active) .no-sitelen-pona-indicator {
     display: none;
   }
+}
 
-  .no-sitelen-pona,
-  .inline-title:focus-within,
-  .cm-contentContainer:focus-within .cm-active:not(.HyperMD-codeblock) {
-    font-family: var(--og-font-text);
-    font-feature-settings: normal;
-    text-rendering: initial;
+.sitelen-pona-mode-desc {
+  margin: 0.4em 0 0;
+  padding-inline-start: 1.2em;
+
+  li + li {
+    margin-top: 0.5em;
   }
 }
